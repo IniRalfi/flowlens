@@ -1,0 +1,38 @@
+# Python / FastAPI / Colab
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+dist/
+build/
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# Large Data & Model Artifacts (stored in Google Drive / local runtime)
+*.csv
+*.parquet
+*.zip
+*.joblib
+*.pkl
+data/
+raw/
+processed/
+eda_outputs/
+models/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
