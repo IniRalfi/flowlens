@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { postPredict } from "@/lib/api";
+import { FEATURE_CATALOG } from "@/lib/features";
 import {
   SIMULATOR_FEATURE_FIELDS,
   simulateFallbackPrediction,
@@ -16,22 +17,70 @@ interface FlowSimulatorProps {
   presets: FlowPreset[];
   sourceMode: DataSourceMode;
   modelLoaded: boolean;
+  onOpenGuide?: () => void;
+}
+
+function buildRandomFeatures(
+  presets: FlowPreset[],
+  featureKeys: string[]
+): Record<string, string> {
+  const basePreset =
+    presets[Math.floor(Math.random() * presets.length)] ?? presets[0];
+  const base = basePreset?.features ?? {};
+  const next: Record<string, string> = {};
+
+  for (const key of featureKeys) {
+    const val = base[key] ?? 0;
+    if (key === "URG Flag Cnt") {
+      next[key] = String(val >= 1 ? 1 : 0);
+      continue;
+    }
+    if (key === "Dst Port") {
+      const commonPorts = [21, 22, 53, 80, 443, 500, 8080];
+      const useBase = Math.random() < 0.75 && val > 0;
+      const port = useBase
+        ? Math.round(val)
+        : commonPorts[Math.floor(Math.random() * commonPorts.length)];
+      next[key] = String(Math.max(0, Math.min(65535, port)));
+      continue;
+    }
+    if (val < 0) {
+      next[key] = String(val);
+      continue;
+    }
+    if (val === 0) {
+      next[key] = "0";
+      continue;
+    }
+    const factor = 0.75 + Math.random() * 0.5; // ±25% realistic jitter
+    const jittered = Math.max(0, val * factor);
+    const rounded = Number.isInteger(val)
+      ? Math.round(jittered)
+      : Number(jittered.toFixed(4));
+    next[key] = String(rounded);
+  }
+
+  return next;
 }
 
 export function FlowSimulator({
   presets,
   sourceMode,
   modelLoaded,
+  onOpenGuide,
 }: FlowSimulatorProps) {
   const initialFeatures = presets[0]?.features ?? {};
   const [selectedPresetId, setSelectedPresetId] = useState<string>(
     presets[0]?.id ?? ""
   );
+  const activePreset =
+    presets.find((p) => p.id === selectedPresetId) ?? presets[0];
+  const featureKeys = Object.keys(activePreset?.features ?? {});
+
   const [formValues, setFormValues] = useState<Record<string, string>>(() => {
     const initial: Record<string, string> = {};
-    for (const field of SIMULATOR_FEATURE_FIELDS) {
-      const val = initialFeatures[field.key];
-      initial[field.key] = val !== undefined ? String(val) : "0";
+    for (const key of Object.keys(initialFeatures)) {
+      initial[key] = String(initialFeatures[key]);
     }
     return initial;
   });
@@ -46,9 +95,8 @@ export function FlowSimulator({
     setErrorMessage(null);
     setResult(null);
     const next: Record<string, string> = {};
-    for (const field of SIMULATOR_FEATURE_FIELDS) {
-      const val = preset.features[field.key];
-      next[field.key] = val !== undefined ? String(val) : "0";
+    for (const [key, val] of Object.entries(preset.features)) {
+      next[key] = String(val);
     }
     setFormValues(next);
   };
@@ -58,29 +106,26 @@ export function FlowSimulator({
     if (errorMessage) setErrorMessage(null);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const runInference = async (valuesMap: Record<string, string>) => {
     setErrorMessage(null);
 
     const parsedFeatures: Record<string, number> = {};
-    for (const field of SIMULATOR_FEATURE_FIELDS) {
-      const raw = (formValues[field.key] ?? "").trim();
+    for (const key of featureKeys) {
+      const raw = (valuesMap[key] ?? "").trim();
       if (raw === "") {
-        setErrorMessage(`Field "${field.key}" tidak boleh kosong.`);
+        setErrorMessage(`Field "${key}" tidak boleh kosong.`);
         return;
       }
       const num = Number(raw);
       if (!Number.isFinite(num)) {
         setErrorMessage(
-          `Field "${field.key}" harus berupa angka valid (bukan NaN atau Infinity).`
+          `Field "${key}" harus berupa angka valid (bukan NaN atau Infinity).`
         );
         return;
       }
-      parsedFeatures[field.key] = num;
+      parsedFeatures[key] = num;
     }
 
-    // Sertakan fitur tambahan dari preset aktif agar 78 fitur tetap lengkap jika tersedia
-    const activePreset = presets.find((p) => p.id === selectedPresetId);
     const mergedFeatures: Record<string, number> = {
       ...(activePreset?.features ?? {}),
       ...parsedFeatures,
@@ -109,22 +154,95 @@ export function FlowSimulator({
     }
   };
 
+  const handleRandomizeOnly = () => {
+    const next = buildRandomFeatures(presets, featureKeys);
+    setSelectedPresetId("");
+    setFormValues(next);
+    setErrorMessage(null);
+    setResult(null);
+  };
+
+  const handleRandomizeAndRun = async () => {
+    const next = buildRandomFeatures(presets, featureKeys);
+    setSelectedPresetId("");
+    setFormValues(next);
+    await runInference(next);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runInference(formValues);
+  };
+
   const isBenign = result?.predicted_label.toLowerCase() === "benign";
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr] lg:items-start">
       <form
+        id="flow-simulator-form"
         onSubmit={handleSubmit}
         className="rounded-lg border border-[#DFE3EA] bg-white p-6"
       >
         <div className="border-b border-[#DFE3EA] pb-4">
-          <h2 className="text-base font-semibold text-[#111827]">
-            Parameter Network Flow
-          </h2>
-          <p className="mt-0.5 text-sm text-[#6B7280]">
-            Pilih preset trafik atau ubah nilai fitur numerik secara manual
-            untuk diuji oleh model.
-          </p>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold text-[#111827]">
+                Parameter Network Flow
+              </h2>
+              <p className="mt-0.5 text-sm text-[#6B7280]">
+                Pilih preset contoh atau ubah angka di bawah. Setiap kolom sudah
+                dilengkapi nama dan penjelasan singkat dalam bahasa awam.
+              </p>
+            </div>
+            {onOpenGuide && (
+              <button
+                type="button"
+                onClick={onOpenGuide}
+                className="text-xs font-medium text-[#0F52BA] hover:underline"
+              >
+                Lihat Panduan 20 Fitur
+              </button>
+            )}
+          </div>
+
+          <div className="mt-4 rounded-md border border-[#BFDBFE] bg-[#EFF6FF] p-3.5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div className="text-xs font-semibold text-[#1E3A8A]">
+                  Tes Cepat Tanpa Isi Manual
+                </div>
+                <p className="text-xs text-[#1E40AF]">
+                  Isi otomatis 20 parameter dengan nilai trafik acak yang
+                  realistis, lalu lihat hasil deteksi model.
+                </p>
+              </div>
+              <div className="flex shrink-0 flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={isLoading}
+                  onClick={handleRandomizeAndRun}
+                  className="rounded-md bg-[#0F52BA] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#0C4196] disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {isLoading ? "Memproses..." : "Acak Nilai & Uji Sekarang"}
+                </button>
+                <button
+                  type="button"
+                  disabled={isLoading}
+                  onClick={handleRandomizeOnly}
+                  className="rounded-md border border-[#DFE3EA] bg-white px-3 py-2 text-xs font-medium text-[#111827] transition-colors hover:bg-[#F9FAFB] disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  Acak Saja
+                </button>
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="rounded-md border border-[#0F52BA] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F52BA] transition-colors hover:bg-[#EFF6FF] disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  Jalankan Klasifikasi
+                </button>
+              </div>
+            </div>
+          </div>
 
           <div className="mt-4 flex flex-wrap gap-2">
             {presets.map((preset) => {
@@ -148,29 +266,40 @@ export function FlowSimulator({
         </div>
 
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          {SIMULATOR_FEATURE_FIELDS.map((field) => (
-            <label key={field.key} className="block space-y-1">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-xs font-medium text-[#111827]">
-                  {field.key}
-                </span>
-                <span className="font-mono-tabular text-[11px] text-[#6B7280]">
-                  {field.unit}
-                </span>
-              </div>
-              <input
-                type="number"
-                step="any"
-                value={formValues[field.key] ?? ""}
-                onChange={(e) => handleFieldChange(field.key, e.target.value)}
-                placeholder="0"
-                className="font-mono-tabular w-full rounded-md border border-[#DFE3EA] bg-[#F9FAFB] px-3 py-2 text-sm text-[#111827] focus:border-[#0F52BA] focus:bg-white focus:outline-none"
-              />
-              <span className="block text-[11px] text-[#6B7280]">
-                {field.hint}
-              </span>
-            </label>
-          ))}
+          {featureKeys.map((key) => {
+            const info = FEATURE_CATALOG[key];
+            const fallbackMeta = SIMULATOR_FEATURE_FIELDS.find(
+              (f) => f.key === key
+            );
+            const unit = info?.unit ?? fallbackMeta?.unit;
+            const hint = info?.shortHint ?? fallbackMeta?.hint;
+            return (
+              <label key={key} className="block space-y-1">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#111827]">
+                    {info ? info.friendlyName : key}
+                  </span>
+                  <span className="font-mono-tabular text-[11px] text-[#6B7280]">
+                    {key}
+                    {unit ? ` · ${unit}` : ""}
+                  </span>
+                </div>
+                <input
+                  type="number"
+                  step="any"
+                  value={formValues[key] ?? ""}
+                  onChange={(e) => handleFieldChange(key, e.target.value)}
+                  placeholder="0"
+                  className="font-mono-tabular w-full rounded-md border border-[#DFE3EA] bg-[#F9FAFB] px-3 py-2 text-sm text-[#111827] focus:border-[#0F52BA] focus:bg-white focus:outline-none"
+                />
+                {hint && (
+                  <span className="block text-[11px] leading-snug text-[#6B7280]">
+                    {hint}
+                  </span>
+                )}
+              </label>
+            );
+          })}
         </div>
 
         {errorMessage && (
@@ -198,13 +327,25 @@ export function FlowSimulator({
         </div>
       </form>
 
-      <aside className="rounded-lg border border-[#DFE3EA] bg-white p-6">
-        <h3 className="text-base font-semibold text-[#111827]">
-          Hasil Klasifikasi Flow
-        </h3>
-        <p className="mt-0.5 text-sm text-[#6B7280]">
-          Keputusan model, tingkat keyakinan, dan distribusi probabilitas kelas.
-        </p>
+      <aside className="rounded-lg border border-[#DFE3EA] bg-white p-6 lg:sticky lg:top-6">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className="text-base font-semibold text-[#111827]">
+              Hasil Klasifikasi Flow
+            </h3>
+            <p className="mt-0.5 text-sm text-[#6B7280]">
+              Keputusan model, tingkat keyakinan, dan probabilitas kelas.
+            </p>
+          </div>
+          <button
+            type="submit"
+            form="flow-simulator-form"
+            disabled={isLoading}
+            className="shrink-0 rounded-md bg-[#0F52BA] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0C4196] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {isLoading ? "Memproses..." : "Jalankan Klasifikasi"}
+          </button>
+        </div>
 
         {isLoading ? (
           <div className="mt-6 rounded-md border border-[#DFE3EA] bg-[#F9FAFB] p-6 text-center text-sm text-[#4B5563]">
