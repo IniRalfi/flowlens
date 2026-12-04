@@ -25,11 +25,13 @@ build/
 *.zip
 *.joblib
 *.pkl
+*.tsbuildinfo
 data/
 raw/
 processed/
 eda_outputs/
 models/
+backend/artifacts/
 
 # OS & Editor
 .DS_Store
