@@ -65,7 +65,9 @@ def get_analytics_overview() -> AnalyticsOverviewResponse:
     metrics = {
         "macro_f1": float(app_state.metrics.get("macro_f1", 0.0)),
         "weighted_f1": float(app_state.metrics.get("weighted_f1", 0.0)),
-        "per_class": app_state.metrics.get("per_class", {}),
+        "per_class": app_state.metrics.get(
+            "per_class", app_state.metrics.get("per_class_metrics", {})
+        ),
     }
     return AnalyticsOverviewResponse(
         total_flows=int(overview.get("total_flows", 0)),
@@ -108,5 +110,5 @@ def download_model_package() -> FileResponse:
     return FileResponse(
         path=app_state.zip_path,
         media_type="application/zip",
-        filename="flowlens_ids_model_package.zip",
+        filename=app_state.zip_path.name,
     )

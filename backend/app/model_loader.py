@@ -16,7 +16,7 @@ class ModelPackageState:
     """Holds the loaded FlowLens IDS model artifacts in memory."""
 
     model_loaded: bool = False
-    model_name: str = "FlowLens IDS - HistGradientBoosting (Full Dataset)"
+    model_name: str = "LightGBM Multi-Class Intrusion Detector (CSE-CIC-IDS2018)"
     model: Any = None
     scaler: Any = None
     feature_names: List[str] = field(default_factory=list)
@@ -33,6 +33,52 @@ def _read_json_from_zip(zf: zipfile.ZipFile, filename: str) -> Any:
         return json.load(handle)
 
 
+def _normalize_feature_names(schema_data: Any) -> List[str]:
+    raw_features = (
+        schema_data.get("features", schema_data)
+        if isinstance(schema_data, dict)
+        else list(schema_data)
+    )
+    names: List[str] = []
+    for item in raw_features:
+        if isinstance(item, dict) and "name" in item:
+            names.append(str(item["name"]))
+        else:
+            names.append(str(item))
+    return names
+
+
+def _normalize_presets(presets_data: Any) -> List[Dict[str, Any]]:
+    raw_list = (
+        presets_data.get("presets", [])
+        if isinstance(presets_data, dict)
+        else list(presets_data)
+    )
+    normalized: List[Dict[str, Any]] = []
+    for idx, item in enumerate(raw_list):
+        if not isinstance(item, dict):
+            continue
+        label = str(item.get("label") or item.get("true_label") or item.get("preset_name") or f"Preset {idx + 1}")
+        raw_id = item.get("id") or item.get("preset_name") or label
+        preset_id = (
+            str(raw_id)
+            .lower()
+            .replace("sample ", "")
+            .replace(" ", "_")
+            .replace("-", "_")
+        )
+        normalized.append(
+            {
+                "id": preset_id,
+                "label": label,
+                "features": {
+                    str(k): float(v) for k, v in (item.get("features") or {}).items()
+                },
+            }
+        )
+    return normalized
+
+
 def load_artifacts() -> ModelPackageState:
     """Load model package zip and EDA overview at application startup."""
     state = ModelPackageState()
@@ -46,7 +92,7 @@ def load_artifacts() -> ModelPackageState:
     if not MODEL_PACKAGE_ZIP.exists():
         state.load_error = (
             f"Model package tidak ditemukan di {MODEL_PACKAGE_ZIP}. "
-            "Letakkan flowlens_ids_model_package.zip dari Colab ke folder tersebut."
+            "Letakkan ids2018_model_package.zip ke folder backend/artifacts/."
         )
         return state
 
@@ -60,11 +106,7 @@ def load_artifacts() -> ModelPackageState:
 
             if "feature_schema.json" in names:
                 schema_data = _read_json_from_zip(zf, "feature_schema.json")
-                state.feature_names = (
-                    schema_data.get("features", schema_data)
-                    if isinstance(schema_data, dict)
-                    else list(schema_data)
-                )
+                state.feature_names = _normalize_feature_names(schema_data)
 
             if "label_mapping.json" in names:
                 raw_mapping = _read_json_from_zip(zf, "label_mapping.json")
@@ -77,18 +119,32 @@ def load_artifacts() -> ModelPackageState:
 
             if "sample_presets.json" in names:
                 presets_data = _read_json_from_zip(zf, "sample_presets.json")
-                state.presets = (
-                    presets_data.get("presets", presets_data)
-                    if isinstance(presets_data, dict)
-                    else list(presets_data)
-                )
+                state.presets = _normalize_presets(presets_data)
 
-        model_path = extract_dir / "model.joblib"
-        if not model_path.exists():
-            state.load_error = "File model.joblib tidak ditemukan di dalam zip."
+        model_path = next(
+            (
+                p
+                for p in (
+                    extract_dir / "model_pipeline.joblib",
+                    extract_dir / "model.joblib",
+                )
+                if p.exists()
+            ),
+            None,
+        )
+        if model_path is None:
+            state.load_error = (
+                "File model_pipeline.joblib / model.joblib tidak ditemukan di dalam zip."
+            )
             return state
 
         state.model = joblib.load(model_path)
+
+        # Compatibility patch when unpickling sklearn 1.6.x SimpleImputer in 1.9.x
+        steps = getattr(state.model, "named_steps", {})
+        for step in steps.values():
+            if not hasattr(step, "_fill_dtype") and hasattr(step, "_fit_dtype"):
+                step._fill_dtype = step._fit_dtype
 
         scaler_path = extract_dir / "scaler.joblib"
         if scaler_path.exists():
@@ -109,7 +165,9 @@ def predict_flow(state: ModelPackageState, features: Dict[str, float]) -> Dict[s
         raise RuntimeError(state.load_error or "Model belum termuat.")
 
     ordered_cols = state.feature_names or list(features.keys())
-    vector = np.array([[float(features.get(col, 0.0)) for col in ordered_cols]], dtype=np.float64)
+    vector = np.array(
+        [[float(features.get(col, 0.0)) for col in ordered_cols]], dtype=np.float64
+    )
     if state.scaler is not None:
         vector = state.scaler.transform(vector)
 
