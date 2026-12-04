@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AnalyticsDashboard } from "@/components/AnalyticsDashboard";
+import { FeatureGuideSection } from "@/components/FeatureGuideSection";
 import { FlowSimulator } from "@/components/FlowSimulator";
 import { ModelPackageHub } from "@/components/ModelPackageHub";
 import { OverviewSection } from "@/components/OverviewSection";
@@ -45,7 +46,22 @@ export default function HomePage() {
 
         if (!active) return;
         if (overviewRes.status === "fulfilled") {
-          setOverview(overviewRes.value);
+          const liveOverview = overviewRes.value;
+          setOverview({
+            total_flows:
+              liveOverview.total_flows > 0
+                ? liveOverview.total_flows
+                : FALLBACK_OVERVIEW.total_flows,
+            class_count:
+              liveOverview.class_count > 0
+                ? liveOverview.class_count
+                : FALLBACK_OVERVIEW.class_count,
+            label_distribution:
+              liveOverview.label_distribution.length > 0
+                ? liveOverview.label_distribution
+                : FALLBACK_OVERVIEW.label_distribution,
+            metrics: liveOverview.metrics,
+          });
         }
         if (presetsRes.status === "fulfilled" && presetsRes.value.presets.length > 0) {
           setPresets(presetsRes.value.presets);
@@ -100,6 +116,12 @@ export default function HomePage() {
                 presets={presets}
                 sourceMode={sourceMode}
                 modelLoaded={health.model_loaded}
+                onOpenGuide={() => setActiveTab("guide")}
+              />
+            )}
+            {activeTab === "guide" && (
+              <FeatureGuideSection
+                onOpenSimulator={() => setActiveTab("simulator")}
               />
             )}
             {activeTab === "package" && (
