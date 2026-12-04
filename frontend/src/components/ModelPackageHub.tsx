@@ -10,12 +10,12 @@ interface ModelPackageHubProps {
 
 const PACKAGE_CONTENTS = [
   {
-    file: "model.joblib",
-    role: "Model klasifikasi terlatih (HistGradientBoostingClassifier) beserta preprocessor bila ada.",
+    file: "model_pipeline.joblib",
+    role: "Pipeline model klasifikasi terlatih (LightGBM Multi-Class Intrusion Detector) beserta preprocessor.",
   },
   {
     file: "feature_schema.json",
-    role: "Urutan baku 78 fitur numerik CSE-CIC-IDS2018 (tanpa Timestamp dan source_file).",
+    role: "Skema fitur numerik CSE-CIC-IDS2018 beserta tipe dan statistik (median/min/max).",
   },
   {
     file: "label_mapping.json",
@@ -23,7 +23,7 @@ const PACKAGE_CONTENTS = [
   },
   {
     file: "metrics.json",
-    role: "Skor macro_f1, weighted_f1, dan metrik precision/recall/f1 per kelas.",
+    role: "Skor accuracy, macro_f1, weighted_f1, dan metrik precision/recall/f1 per kelas.",
   },
   {
     file: "sample_presets.json",
@@ -40,7 +40,7 @@ export function ModelPackageHub({ health, sourceMode }: ModelPackageHubProps) {
         <div className="flex flex-col gap-4 border-b border-[#DFE3EA] pb-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-base font-semibold text-[#111827]">
-              flowlens_ids_model_package.zip
+              ids2018_model_package.zip
             </h2>
             <p className="mt-0.5 text-sm text-[#6B7280]">
               Bundel artefak model siap-pakai hasil pelatihan Google Colab
@@ -51,7 +51,7 @@ export function ModelPackageHub({ health, sourceMode }: ModelPackageHubProps) {
           {canDownload ? (
             <a
               href={getModelPackageDownloadUrl()}
-              download="flowlens_ids_model_package.zip"
+              download="ids2018_model_package.zip"
               className="inline-flex items-center justify-center rounded-md bg-[#0F52BA] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#0C4196]"
             >
               Unduh Model Package (.zip)

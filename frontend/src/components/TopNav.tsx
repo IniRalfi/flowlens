@@ -2,7 +2,12 @@
 
 import type { DataSourceMode, HealthResponse } from "@/types/api";
 
-export type WorkspaceTab = "overview" | "analytics" | "simulator" | "package";
+export type WorkspaceTab =
+  | "overview"
+  | "analytics"
+  | "simulator"
+  | "guide"
+  | "package";
 
 interface TopNavProps {
   activeTab: WorkspaceTab;
@@ -15,6 +20,7 @@ const NAV_ITEMS: { id: WorkspaceTab; label: string }[] = [
   { id: "overview", label: "Overview & Pipeline" },
   { id: "analytics", label: "Analytics Dashboard" },
   { id: "simulator", label: "ML Flow Simulator" },
+  { id: "guide", label: "Panduan Fitur" },
   { id: "package", label: "Model Package Hub" },
 ];
 
